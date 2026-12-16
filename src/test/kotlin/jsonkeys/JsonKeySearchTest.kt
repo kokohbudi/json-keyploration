@@ -67,6 +67,18 @@ class JsonKeySearchTest : BasePlatformTestCase() {
         assertEquals(listOf("[].rows[][].cellValue"), paths("rows.cellValue"))
     }
 
+    fun testDottedKeyDoesNotHideNestedKey() {
+        myFixture.addFileToProject("mixed.json", """{"user.email": "x", "user": {"email": "y"}}""")
+        val names = mutableListOf<NavigationItem>()
+        JsonKeyContributor().processElementsWithName("email", names::add, FindSymbolParameters.simple(project, false))
+        assertEquals(listOf("user.email"), names.map { (it as JsonKeyItem).hit.path })
+    }
+
+    fun testPathAsShownIsSearchable() {
+        myFixture.addFileToProject("shown.json", """{"data": [{"shownKey": 1}]}""")
+        assertEquals(listOf("data[].shownKey"), paths("data[].shownKey"))
+    }
+
     fun testBrokenJsonKeepsEarlierKeys() {
         myFixture.addFileToProject("broken.json", """{"goodKey": 1, "bad": {"x": """)
         assertEquals(listOf("goodKey"), paths("goodKey"))

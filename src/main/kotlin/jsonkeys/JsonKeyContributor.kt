@@ -38,9 +38,7 @@ class JsonKeyContributor : ChooseByNameContributorEx, GotoClassContributor {
         for (item in items) if (!processor.process(item)) return
     }
 
-    // without "[]", so typing data.customerName finds data[].customerName
-    override fun getQualifiedName(item: NavigationItem): String? =
-        (item as? JsonKeyItem)?.hit?.path?.replace("[]", "")?.removePrefix(".")
+    override fun getQualifiedName(item: NavigationItem): String? = (item as? JsonKeyItem)?.hit?.path
 
     override fun getQualifiedNameSeparator() = "."
 }

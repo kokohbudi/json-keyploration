@@ -26,7 +26,7 @@ data class KeyHit(val path: String, val offset: Int, val line: Int)
 class JsonKeyIndex : FileBasedIndexExtension<String, List<KeyHit>>() {
 
     override fun getName() = NAME
-    override fun getVersion() = 1 // bump whenever the indexer or the stored format changes
+    override fun getVersion() = 2 // bump whenever the indexer or the stored format changes
     override fun dependsOnFileContent() = true
     override fun getKeyDescriptor(): EnumeratorStringDescriptor = EnumeratorStringDescriptor.INSTANCE
     override fun getValueExternalizer(): DataExternalizer<List<KeyHit>> = HitsExternalizer
@@ -39,14 +39,15 @@ class JsonKeyIndex : FileBasedIndexExtension<String, List<KeyHit>>() {
 
     override fun getIndexer() = DataIndexer<String, List<KeyHit>, FileContent> { input ->
         val text = input.contentAsText
-        val seen = HashSet<String>()
+        val seen = HashSet<Pair<String, String>>()
         val result = HashMap<String, MutableList<KeyHit>>()
         var line = 1
         var counted = 0
         // pre-order, so offsets only grow and newlines are counted once
         for (property in SyntaxTraverser.psiTraverser(input.psiFile).filter(JsonProperty::class.java)) {
             val path = pathOf(property)
-            if (property.name.isEmpty() || !seen.add(path)) continue
+            // by name too: the key "a.b" and the key b inside a share a path
+            if (property.name.isEmpty() || !seen.add(property.name to path)) continue
             val offset = property.textRange.startOffset
             while (counted < offset) if (text[counted++] == '\n') line++
             result.getOrPut(property.name) { mutableListOf() } += KeyHit(path, offset, line)
