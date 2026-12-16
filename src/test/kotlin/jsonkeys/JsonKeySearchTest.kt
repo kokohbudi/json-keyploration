@@ -6,6 +6,12 @@ import com.intellij.ide.actions.searcheverywhere.SearchEverywhereFoundElementInf
 import com.intellij.ide.actions.searcheverywhere.SymbolSearchEverywhereContributor
 import com.intellij.ide.actions.searcheverywhere.TrivialElementsEqualityProvider
 import com.intellij.ide.util.gotoByName.ChooseByNameModelEx
+import com.intellij.ide.util.gotoByName.LanguageRef
+import com.intellij.json.JsonLanguage
+import com.intellij.openapi.fileTypes.PlainTextLanguage
+import com.intellij.psi.codeStyle.NameUtil
+import com.intellij.usageView.UsageInfo
+import com.intellij.util.text.matching.MatchingMode
 import com.intellij.ide.util.gotoByName.ChooseByNameViewModel
 import com.intellij.ide.util.gotoByName.DefaultChooseByNameItemProvider
 import com.intellij.ide.util.gotoByName.GotoSymbolModel2
@@ -106,7 +112,8 @@ class JsonKeySearchTest : BasePlatformTestCase() {
         val rows = tab.search("outer.innerKey", EmptyProgressIndicator())
             .filterIsInstance<PSIPresentationBgRendererWrapper.ItemWithPresentation<*>>()
             .filter { it.item is JsonKeyItem }
-        val shown = rows.map { it.presentation.presentableText to it.presentation.locationText }
+        // file and line sit beside the path, the way a Java symbol shows its package; the module goes to the right
+        val shown = rows.map { it.presentation.presentableText to it.presentation.containerText }
         assertEquals(setOf("outer.innerKey" to "tab.json:3"), shown.toSet())
 
         val found = rows.map { SearchEverywhereFoundElementInfo(it, 0, tab) }
@@ -115,10 +122,50 @@ class JsonKeySearchTest : BasePlatformTestCase() {
         }
     }
 
-    private fun paths(pattern: String) = search(pattern).map { it.hit.path }
+    fun testLanguageFilterHidesKeysWhenJsonIsUnticked() {
+        myFixture.addFileToProject("filter.json", """{"filterKey": 1}""")
+        assertEquals(listOf("filterKey"), paths("filterKey", LanguageRef.forLanguage(JsonLanguage.INSTANCE)))
+        assertEmpty(paths("filterKey", LanguageRef.forLanguage(PlainTextLanguage.INSTANCE)))
+    }
 
-    private fun search(pattern: String): List<JsonKeyItem> {
+    fun testFindToolWindowKeepsKeyAndItsLine() {
+        val text = "{\n  \"a\": 1,\n  \"findKey\": 2\n}"
+        myFixture.addFileToProject("find.json", text)
+        val row = symbolsTabRows("findKey").single()
+        val usage = UsageInfo(PSIPresentationBgRendererWrapper.toPsi(row)!!)
+        assertEquals("find.json", usage.virtualFile!!.name)
+        assertEquals(text.indexOf("\"findKey\""), usage.navigationRange!!.startOffset)
+    }
+
+    /** Search Everywhere highlights matcher.matchingFragments(row text), the matcher built from "*" + typed text. */
+    fun testRowHighlightsTypedText() {
+        myFixture.addFileToProject("hl.json", """{"outer": {"innerKey": 1}, "list": [{"customerName": 1}]}""")
+        assertEquals(listOf("innerKey"), highlighted("innerKey"))
+        assertEquals(listOf("custom", "Na"), highlighted("customNa"))
+    }
+
+    private fun highlighted(pattern: String): List<String> {
+        val text = symbolsTabRows(pattern).single().presentation.presentableText
+        val matcher = NameUtil.buildMatcherWithFallback("*$pattern", "*$pattern", MatchingMode.IGNORE_CASE)
+        return matcher.match(text)!!.map { text.substring(it.startOffset, it.endOffset) }
+    }
+
+    private fun symbolsTabRows(pattern: String): List<PSIPresentationBgRendererWrapper.ItemWithPresentation<*>> {
+        val event = TestActionEvent.createTestEvent(SimpleDataContext.getProjectContext(project))
+        val tab = PSIPresentationBgRendererWrapper.wrapIfNecessary(SymbolSearchEverywhereContributor(event))
+        Disposer.register(testRootDisposable, tab)
+        return tab.search(pattern, EmptyProgressIndicator())
+            .filterIsInstance<PSIPresentationBgRendererWrapper.ItemWithPresentation<*>>()
+            .filter { it.item is JsonKeyItem }
+            .distinctBy { it.item }
+    }
+
+    private fun paths(pattern: String, language: LanguageRef? = null) = search(pattern, language).map { it.hit.path }
+
+    private fun search(pattern: String, language: LanguageRef? = null): List<JsonKeyItem> {
         val model = GotoSymbolModel2(project, testRootDisposable)
+        // the filter in the Symbols tab: only the ticked language is shown
+        if (language != null) model.setFilterItems(listOf(language))
         val view = object : ChooseByNameViewModel {
             override fun getProject(): Project = this@JsonKeySearchTest.project
             override fun getModel(): ChooseByNameModelEx = model

@@ -1,6 +1,9 @@
 package jsonkeys
 
 import com.intellij.icons.AllIcons
+import com.intellij.json.JsonLanguage
+import com.intellij.json.psi.JsonProperty
+import com.intellij.lang.Language
 import com.intellij.navigation.ChooseByNameContributorEx
 import com.intellij.navigation.GotoClassContributor
 import com.intellij.navigation.ItemPresentation
@@ -9,9 +12,15 @@ import com.intellij.openapi.fileEditor.OpenFileDescriptor
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.project.guessProjectDir
 import com.intellij.openapi.roots.ProjectFileIndex
+import com.intellij.openapi.util.TextRange
 import com.intellij.openapi.vfs.VfsUtilCore
 import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.psi.PsiElement
+import com.intellij.psi.PsiFile
+import com.intellij.psi.PsiManager
+import com.intellij.psi.impl.FakePsiElement
 import com.intellij.psi.search.GlobalSearchScope
+import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.util.Processor
 import com.intellij.util.indexing.FileBasedIndex
 import com.intellij.util.indexing.FindSymbolParameters
@@ -43,14 +52,30 @@ class JsonKeyContributor : ChooseByNameContributorEx, GotoClassContributor {
     override fun getQualifiedNameSeparator() = "."
 }
 
+/**
+ * A key found by the index. It is a PSI element in the JSON language so that the Symbols tab's
+ * language filter recognises it and "Open in Find Tool Window" keeps it, while rows still show
+ * the item's own path and line.
+ */
 data class JsonKeyItem(
     private val project: Project,
     private val file: VirtualFile,
     private val key: String,
     val hit: KeyHit,
-) : NavigationItem {
+) : FakePsiElement() {
 
     override fun getName() = key
+    override fun getProject() = project
+    override fun getLanguage(): Language = JsonLanguage.INSTANCE
+    override fun getContainingFile(): PsiFile? = if (file.isValid) PsiManager.getInstance(project).findFile(file) else null
+    override fun getParent(): PsiElement? = containingFile
+    override fun isValid() = file.isValid
+    override fun getTextOffset() = hit.offset
+
+    // the key as written, quotes included; the Find tool window needs a range to show the line
+    override fun getTextRange(): TextRange? =
+        PsiTreeUtil.getParentOfType(containingFile?.findElementAt(hit.offset), JsonProperty::class.java, false)
+            ?.nameElement?.textRange
 
     override fun getPresentation() = object : ItemPresentation {
         override fun getPresentableText() = hit.path
