@@ -1,0 +1,12 @@
+<idea-plugin>
+    <id>dev.jsonkeys</id>
+    <name>JSON Keyploration</name>
+    <vendor>kokohbudi</vendor>
+    <description>Finds JSON keys from Search Everywhere and Go to Symbol, by part of the key name or by dotted path (customer.address.city). Covers .json, .jsonc and .har files up to the IDE size limit for code insight (idea.max.intellisense.filesize, 2500 KB by default); package-lock.json is skipped.</description>
+    <depends>com.intellij.modules.platform</depends>
+    <depends>com.intellij.modules.json</depends>
+    <extensions defaultExtensionNs="com.intellij">
+        <fileBasedIndex implementation="jsonkeys.JsonKeyIndex"/>
+        <gotoSymbolContributor implementation="jsonkeys.JsonKeyContributor"/>
+    </extensions>
+</idea-plugin>
